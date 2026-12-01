@@ -254,6 +254,13 @@ class CiscoClientController(ABC):
                 response.status_code,
             )
 
+    @staticmethod
+    def _record_key(record: Any) -> str | None:
+        """Return a comparable key for a JSON object, or None for any other value."""
+        if not isinstance(record, dict):
+            return None
+        return json.dumps(record, sort_keys=True, default=str)
+
     def fetch_data_pagination(
         self, endpoint: str, expected_status_codes: Collection[int] = ()
     ) -> dict[str, Any] | list[Any] | None:
@@ -270,6 +277,7 @@ class CiscoClientController(ABC):
         offset = 1  # Start with an offset of 1
         limit = 500  # The hidden limit per request
         all_responses = []  # To collect all response data
+        earlier_pages: set[str] = set()  # Records returned by earlier pages
 
         while True:
             # Append the offset to the endpoint URL as a query parameter
@@ -308,10 +316,29 @@ class CiscoClientController(ABC):
                     if type(current_response) is list
                     else [current_response]
                 )
+                page_size = len(current_response)
+
+                # Some APIs repeat a record on every page (for example the root site
+                # of the Catalyst Center site list). Keep only the first copy.
+                keys = [self._record_key(record) for record in current_response]
+                repeated = sum(1 for key in keys if key in earlier_pages)
+                if repeated:
+                    current_response = [
+                        record
+                        for record, key in zip(current_response, keys, strict=True)
+                        if key not in earlier_pages
+                    ]
+                    self.logger.info(
+                        "Dropped %d record(s) from %s that an earlier page already returned",
+                        repeated,
+                        paginated_endpoint,
+                    )
+                earlier_pages.update(key for key in keys if key is not None)
                 all_responses.extend(current_response)
 
-                # Check if the current response has fewer items than the limit, meaning no more data
-                if len(current_response) < limit:
+                # Check if the page was short, meaning no more data. The size of the
+                # page as received counts, not the size after dropping repeated records.
+                if page_size < limit:
                     break
 
                 # Increment the offset for the next request
