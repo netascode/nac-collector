@@ -94,6 +94,11 @@
   - field: networkDeviceId
   - field: fabricId
   endpoint: /dna/intent/api/v1/sda/fabricDevices
+- name: fabric_extended_node
+  import_id_attributes:
+  - field: networkDeviceId
+  - field: fabricId
+  endpoint: /dna/intent/api/v1/sda/fabricDevices
 - name: fabric_l2_handoff
   import_id_attributes:
   - field: networkDeviceId
@@ -162,6 +167,8 @@
   - field: id
   endpoint: /dna/intent/api/v2/floors
   children:
+  - name: assign_planned_access_points
+    endpoint: /accessPointPositions
   - name: planned_access_point_position
     import_id_attributes:
     - source: parent
