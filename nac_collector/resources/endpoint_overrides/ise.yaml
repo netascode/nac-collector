@@ -7,6 +7,8 @@
 extra_endpoints:
 - name: profiler_profile
   endpoint: /ers/config/profilerprofile
+- name: ise_version
+  endpoint: /api/v1/patch
 
 overrides:
 - name: network_access_dictionary
