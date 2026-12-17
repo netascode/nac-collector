@@ -25,6 +25,10 @@ class CiscoClientController(ABC):
         timeout (int): The number of seconds to wait for the server to send data before giving up.
     """
 
+    # Drop a record that an earlier page of fetch_data_pagination already returned.
+    # Off by default; a controller whose API repeats records across pages enables it.
+    dedupe_across_pages: bool = False
+
     def __init__(
         self,
         username: str,
@@ -320,20 +324,21 @@ class CiscoClientController(ABC):
 
                 # Some APIs repeat a record on every page (for example the root site
                 # of the Catalyst Center site list). Keep only the first copy.
-                keys = [self._record_key(record) for record in current_response]
-                repeated = sum(1 for key in keys if key in earlier_pages)
-                if repeated:
-                    current_response = [
-                        record
-                        for record, key in zip(current_response, keys, strict=True)
-                        if key not in earlier_pages
-                    ]
-                    self.logger.info(
-                        "Dropped %d record(s) from %s that an earlier page already returned",
-                        repeated,
-                        paginated_endpoint,
-                    )
-                earlier_pages.update(key for key in keys if key is not None)
+                if self.dedupe_across_pages:
+                    keys = [self._record_key(record) for record in current_response]
+                    repeated = sum(1 for key in keys if key in earlier_pages)
+                    if repeated:
+                        current_response = [
+                            record
+                            for record, key in zip(current_response, keys, strict=True)
+                            if key not in earlier_pages
+                        ]
+                        self.logger.info(
+                            "Dropped %d record(s) from %s that an earlier page already returned",
+                            repeated,
+                            paginated_endpoint,
+                        )
+                    earlier_pages.update(key for key in keys if key is not None)
                 all_responses.extend(current_response)
 
                 # Check if the page was short, meaning no more data. The size of the

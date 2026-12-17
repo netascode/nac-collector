@@ -6,6 +6,7 @@ import pytest
 from ruamel.yaml import YAML
 
 from nac_collector.controller.base import CiscoClientController
+from nac_collector.controller.catalystcenter import CiscoClientCATALYSTCENTER
 
 pytestmark = pytest.mark.unit
 
@@ -31,6 +32,13 @@ def cisco_client():
         timeout=5,
         ssl_verify=False,
     )
+
+
+@pytest.fixture
+def deduping_client(cisco_client):
+    """A client with the cross-page dedup enabled, as Catalyst Center has it."""
+    cisco_client.dedupe_across_pages = True
+    return cisco_client
 
 
 @pytest.fixture
@@ -607,14 +615,14 @@ class TestFetchDataPagination:
         return get_request
 
     def test_fetch_data_pagination_drops_record_repeated_on_every_page(
-        self, cisco_client
+        self, deduping_client
     ):
         root = {"id": "root", "name": "Global"}
         sites = [{"id": f"site-{i}", "name": f"Site{i}"} for i in range(1161)]
         get_request = self._pages_with_repeated_record(sites, root)
 
-        with patch.object(cisco_client, "get_request", side_effect=get_request):
-            result = cisco_client.fetch_data_pagination("/api/sites")
+        with patch.object(deduping_client, "get_request", side_effect=get_request):
+            result = deduping_client.fetch_data_pagination("/api/sites")
 
         records = result["response"]
         assert len(records) == 1162
@@ -625,16 +633,16 @@ class TestFetchDataPagination:
         assert records[501:] == sites[500:]
 
     def test_fetch_data_pagination_keeps_paging_when_a_full_page_loses_a_record(
-        self, cisco_client
+        self, deduping_client
     ):
         root = {"id": "root"}
         sites = [{"id": f"site-{i}"} for i in range(1000)]
         get_request = self._pages_with_repeated_record(sites, root)
 
         with patch.object(
-            cisco_client, "get_request", side_effect=get_request
+            deduping_client, "get_request", side_effect=get_request
         ) as mock_get:
-            result = cisco_client.fetch_data_pagination("/api/sites")
+            result = deduping_client.fetch_data_pagination("/api/sites")
 
         # The second page has 501 items as received and 500 after the repeat is dropped.
         # Both are no shorter than a full page, so the third request must still be made.
@@ -643,19 +651,19 @@ class TestFetchDataPagination:
         assert len(result["response"]) == 1001
 
     def test_fetch_data_pagination_keeps_identical_records_within_a_page(
-        self, cisco_client
+        self, deduping_client
     ):
         mock_response = MagicMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {"response": [{"id": 1}, {"id": 1}]}
 
-        with patch.object(cisco_client, "get_request", return_value=mock_response):
-            result = cisco_client.fetch_data_pagination("/api/test")
+        with patch.object(deduping_client, "get_request", return_value=mock_response):
+            result = deduping_client.fetch_data_pagination("/api/test")
 
         assert result == {"response": [{"id": 1}, {"id": 1}]}
 
     def test_fetch_data_pagination_keeps_repeated_values_that_are_not_objects(
-        self, cisco_client
+        self, deduping_client
     ):
         first = MagicMock()
         first.status_code = 200
@@ -664,13 +672,13 @@ class TestFetchDataPagination:
         second.status_code = 200
         second.json.return_value = ["shared", "b"]
 
-        with patch.object(cisco_client, "get_request", side_effect=[first, second]):
-            result = cisco_client.fetch_data_pagination("/api/test")
+        with patch.object(deduping_client, "get_request", side_effect=[first, second]):
+            result = deduping_client.fetch_data_pagination("/api/test")
 
         assert result.count("shared") == 2
 
     def test_fetch_data_pagination_ignores_key_order_when_comparing_records(
-        self, cisco_client
+        self, deduping_client
     ):
         first = MagicMock()
         first.status_code = 200
@@ -681,11 +689,29 @@ class TestFetchDataPagination:
         second.status_code = 200
         second.json.return_value = {"response": [{"name": "a", "id": 1}, {"id": 600}]}
 
-        with patch.object(cisco_client, "get_request", side_effect=[first, second]):
-            result = cisco_client.fetch_data_pagination("/api/test")
+        with patch.object(deduping_client, "get_request", side_effect=[first, second]):
+            result = deduping_client.fetch_data_pagination("/api/test")
 
         assert [record["id"] for record in result["response"]].count(1) == 1
         assert result["response"][-1] == {"id": 600}
+
+    def test_fetch_data_pagination_keeps_records_repeated_across_pages_by_default(
+        self, cisco_client
+    ):
+        assert cisco_client.dedupe_across_pages is False
+        root = {"id": "root"}
+        sites = [{"id": f"site-{i}"} for i in range(600)]
+        get_request = self._pages_with_repeated_record(sites, root)
+
+        with patch.object(cisco_client, "get_request", side_effect=get_request):
+            result = cisco_client.fetch_data_pagination("/api/sites")
+
+        records = result["response"]
+        assert len(records) == 602
+        assert [record["id"] for record in records].count("root") == 2
+
+    def test_catalystcenter_enables_dedupe_across_pages(self):
+        assert CiscoClientCATALYSTCENTER.dedupe_across_pages is True
 
     def test_fetch_data_pagination_no_response_wrapper(self, cisco_client):
         mock_response = MagicMock()
