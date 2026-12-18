@@ -189,6 +189,12 @@ class CiscoClientISE(CiscoClientController):
                             }
                         )
 
+        # /api/v1/patch returns a plain dict with no "response" wrapper
+        elif "iseVersion" in data:
+            endpoint_dict[endpoint["name"]].append(
+                {"data": data, "endpoint": endpoint["endpoint"]}
+            )
+
         # Pagination for ERS API results
         elif data.get("SearchResult"):
             ers_data = self.process_ers_api_results(data)

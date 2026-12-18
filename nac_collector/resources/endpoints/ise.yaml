@@ -58,6 +58,8 @@
   endpoint: /ers/config/idstoresequence
 - name: internal_user
   endpoint: /ers/config/internaluser
+- name: ise_version
+  endpoint: /api/v1/patch
 - name: license_tier_state
   endpoint: /api/v1/license/system/tier-state
 - name: network_access_authorization_global_exception_rule
