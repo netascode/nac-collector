@@ -178,7 +178,7 @@ map the keys of `ise.json` to resources should ignore it:
 An empty `{"data": {}}` means the version could not be fetched, so the ISE version is unknown.
 With the version recorded, a reader can tell an endpoint that this ISE version does not support
 (for example the TrustSec matrix endpoints, which need ISE 3.4 Patch 2 or above) from a failed
-collection. `--exclude-endpoint ise_version` removes it.
+collection.
 
 ### Catalyst Center
 
