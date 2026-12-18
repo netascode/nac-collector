@@ -162,6 +162,24 @@ nac-collector -s ISE --exclude-file exclude-tacacs.yaml
 > import depends on (for example `network_devices` or `fabric_site` for Catalyst Center)
 > leaves that part of the import empty, without an error.
 
+The ISE export also contains an `ise_version` entry with the ISE version and the installed
+patches, read from `/api/v1/patch`. It is collector metadata, not an ISE resource, so tools that
+map the keys of `ise.json` to resources should ignore it:
+
+```json
+"ise_version": [
+  {
+    "data": {"iseVersion": "3.3.0.430", "patchVersion": []},
+    "endpoint": "/api/v1/patch"
+  }
+]
+```
+
+An empty `{"data": {}}` means the version could not be fetched, so the ISE version is unknown.
+With the version recorded, a reader can tell an endpoint that this ISE version does not support
+(for example the TrustSec matrix endpoints, which need ISE 3.4 Patch 2 or above) from a failed
+collection. `--exclude-endpoint ise_version` removes it.
+
 ### Catalyst Center
 
 ```sh

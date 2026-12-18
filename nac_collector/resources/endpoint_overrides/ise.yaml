@@ -7,6 +7,7 @@
 extra_endpoints:
 - name: profiler_profile
   endpoint: /ers/config/profilerprofile
+# Collector metadata (ISE version and patches), not a provider resource. See README.
 - name: ise_version
   endpoint: /api/v1/patch
 
