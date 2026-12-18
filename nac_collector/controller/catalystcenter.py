@@ -37,6 +37,9 @@ class CiscoClientCATALYSTCENTER(CiscoClientController):
     SOLUTION = "catalystcenter"
     SKIP_TMPS = os.environ.get("NAC_SKIP_TMP", "").lower()
 
+    # The site list (/dna/intent/api/v2/site) repeats the Global root on every page.
+    dedupe_across_pages = True
+
     global_site_id: str | None = None
 
     "Used for mapping credentials to the correct endpoint"
