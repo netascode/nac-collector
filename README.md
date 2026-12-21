@@ -298,7 +298,7 @@ uv run nac-collector -s INTERSIGHT --api-key API_KEY --api-secret-key FILE_PATH_
 IOSXE uses a device-based architecture where configuration is collected directly from individual devices using RESTCONF API or SSH. This requires a device inventory file instead of a single controller URL.
 
 **Supported Protocols:**
-- **RESTCONF** (default): Uses HTTPS API calls to `/restconf/data/Cisco-IOS-XE-native:native`
+- **RESTCONF** (default): Reads the whole configuration datastore (`/restconf/data?content=config`), which includes `Cisco-IOS-XE-native:native` and the models beside it, such as the `Cisco-IOS-XE-wireless-*-cfg` models of a Catalyst 9800. If the device refuses it, only `/restconf/data/Cisco-IOS-XE-native:native` is collected and a warning is logged
 - **SSH**: Executes `show running-config | format restconf-json` command
 
 #### Device Inventory File
