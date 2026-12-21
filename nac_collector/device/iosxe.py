@@ -13,8 +13,14 @@ class CiscoClientIOSXE(CiscoClientDevice):
 
     SOLUTION = "iosxe"
     DEFAULT_PROTOCOL = "restconf"
-    # Single endpoint to retrieve full configuration
-    CONFIG_ENDPOINT = "/restconf/data/Cisco-IOS-XE-native:native"
+    # The whole configuration datastore: Cisco-IOS-XE-native:native and its sibling
+    # top-level models, such as the Cisco-IOS-XE-wireless-*-cfg models that hold the
+    # Catalyst 9800 wireless configuration. These are the models the SSH command returns.
+    CONFIG_ENDPOINT = "/restconf/data?content=config"
+    # Used only when a device refuses the whole datastore
+    NATIVE_ENDPOINT = "/restconf/data/Cisco-IOS-XE-native:native"
+    # RESTCONF wraps the whole datastore in this key (RFC 8040)
+    RESTCONF_DATA_KEY = "ietf-restconf:data"
     # Increased timeout for /restconf/data requests (120 seconds)
     RESTCONF_DATA_TIMEOUT = 120
     # SSH timeout for connection and command execution (60 seconds)
@@ -64,7 +70,10 @@ class CiscoClientIOSXE(CiscoClientDevice):
     def collect_via_restconf(self, device: dict[str, Any]) -> dict[str, Any]:
         """
         Collect full configuration from IOSXE device via RESTCONF.
-        Uses a single endpoint to retrieve the complete native configuration.
+        Reads the whole configuration datastore, so models outside
+        Cisco-IOS-XE-native:native (for example the Catalyst 9800 wireless models)
+        are collected too. Falls back to Cisco-IOS-XE-native:native alone if the
+        device refuses the whole datastore.
         """
         username, password = self.get_device_credentials(device)
         target = device.get("target")
@@ -79,8 +88,6 @@ class CiscoClientIOSXE(CiscoClientDevice):
         else:
             base_url = target
 
-        config_url = f"{base_url}{self.CONFIG_ENDPOINT}"
-
         try:
             with httpx.Client(
                 verify=self.ssl_verify,
@@ -89,10 +96,30 @@ class CiscoClientIOSXE(CiscoClientDevice):
                 headers={"Accept": "application/yang-data+json"},
             ) as client:
                 self.logger.debug(f"Collecting configuration from {device.get('name')}")
-                response = client.get(config_url)
+                response = client.get(f"{base_url}{self.CONFIG_ENDPOINT}")
 
                 if response.status_code == 200:
-                    # Return the full configuration
+                    config_data = response.json()
+                    # Remove the RESTCONF data wrapper, as the SSH path does
+                    if (
+                        isinstance(config_data, dict)
+                        and self.RESTCONF_DATA_KEY in config_data
+                    ):
+                        config_data = config_data[self.RESTCONF_DATA_KEY]
+                    self.logger.info(
+                        f"Successfully collected configuration from {device.get('name')}"
+                    )
+                    return config_data  # type: ignore[no-any-return]
+
+                self.logger.warning(
+                    f"{device.get('name')} refused the whole configuration datastore "
+                    f"(HTTP {response.status_code}); collecting "
+                    f"Cisco-IOS-XE-native:native only, so models outside it (such as "
+                    f"Catalyst 9800 wireless configuration) are not collected"
+                )
+                response = client.get(f"{base_url}{self.NATIVE_ENDPOINT}")
+
+                if response.status_code == 200:
                     config_data = response.json()
                     self.logger.info(
                         f"Successfully collected configuration from {device.get('name')}"

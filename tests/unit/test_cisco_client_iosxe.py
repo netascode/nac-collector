@@ -48,8 +48,9 @@ class TestCiscoClientIOSXEInit:
         assert iosxe_client.default_password == "default_pass"
         assert iosxe_client.SOLUTION == "iosxe"
         assert iosxe_client.DEFAULT_PROTOCOL == "restconf"
+        assert iosxe_client.CONFIG_ENDPOINT == "/restconf/data?content=config"
         assert (
-            iosxe_client.CONFIG_ENDPOINT == "/restconf/data/Cisco-IOS-XE-native:native"
+            iosxe_client.NATIVE_ENDPOINT == "/restconf/data/Cisco-IOS-XE-native:native"
         )
 
 
@@ -111,8 +112,62 @@ class TestCollectViaRestconf:
 
         # Verify correct endpoint was called
         mock_client.get.assert_called_once_with(
-            "https://test.example.com/restconf/data/Cisco-IOS-XE-native:native"
+            "https://test.example.com/restconf/data?content=config"
         )
+
+    @patch("httpx.Client")
+    def test_whole_datastore_wrapper_removed(self, mock_client_class, iosxe_client):
+        # The whole datastore comes wrapped in ietf-restconf:data, with the
+        # wireless models of a Catalyst 9800 beside native
+        mock_response = MagicMock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "ietf-restconf:data": {
+                "Cisco-IOS-XE-native:native": {"hostname": "WLC1"},
+                "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data": {
+                    "wlan-cfg-entries": {"wlan-cfg-entry": [{"profile-name": "W1"}]}
+                },
+            }
+        }
+        mock_client = MagicMock()
+        mock_client.get.return_value = mock_response
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        device = {"name": "WLC1", "target": "https://wlc1.example.com"}
+
+        result = iosxe_client.collect_via_restconf(device)
+
+        assert "ietf-restconf:data" not in result
+        assert result["Cisco-IOS-XE-native:native"]["hostname"] == "WLC1"
+        assert "Cisco-IOS-XE-wireless-wlan-cfg:wlan-cfg-data" in result
+        mock_client.get.assert_called_once_with(
+            "https://wlc1.example.com/restconf/data?content=config"
+        )
+
+    @patch("httpx.Client")
+    def test_falls_back_to_native(self, mock_client_class, iosxe_client):
+        # A device that refuses the whole datastore is still collected from native
+        refused = MagicMock()
+        refused.status_code = 400
+        native = MagicMock()
+        native.status_code = 200
+        native.json.return_value = {"Cisco-IOS-XE-native:native": {"hostname": "R1"}}
+        mock_client = MagicMock()
+        mock_client.get.side_effect = [refused, native]
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        device = {"name": "R1", "target": "https://r1.example.com"}
+
+        with patch.object(iosxe_client.logger, "warning") as warning:
+            result = iosxe_client.collect_via_restconf(device)
+
+        assert result == {"Cisco-IOS-XE-native:native": {"hostname": "R1"}}
+        assert [c.args[0] for c in mock_client.get.call_args_list] == [
+            "https://r1.example.com/restconf/data?content=config",
+            "https://r1.example.com/restconf/data/Cisco-IOS-XE-native:native",
+        ]
+        warning.assert_called_once()
+        assert "HTTP 400" in warning.call_args.args[0]
 
     @patch("httpx.Client")
     def test_collection_http_error(self, mock_client_class, iosxe_client):
@@ -224,8 +279,11 @@ class TestConstants:
         assert CiscoClientIOSXE.DEFAULT_PROTOCOL == "restconf"
 
     def test_config_endpoint_constant(self):
+        assert CiscoClientIOSXE.CONFIG_ENDPOINT == "/restconf/data?content=config"
+
+    def test_native_endpoint_constant(self):
         assert (
-            CiscoClientIOSXE.CONFIG_ENDPOINT
+            CiscoClientIOSXE.NATIVE_ENDPOINT
             == "/restconf/data/Cisco-IOS-XE-native:native"
         )
 
