@@ -169,6 +169,44 @@ class TestCollectViaRestconf:
         warning.assert_called_once()
         assert "HTTP 400" in warning.call_args.args[0]
 
+    @pytest.mark.parametrize("status", [401, 403])
+    def test_no_fallback_on_auth_failure(self, iosxe_client, status):
+        # A second request would only add a failed login
+        denied = MagicMock()
+        denied.status_code = status
+        with patch("httpx.Client") as mock_client_class:
+            mock_client = MagicMock()
+            mock_client.get.return_value = denied
+            mock_client_class.return_value.__enter__.return_value = mock_client
+
+            result = iosxe_client.collect_via_restconf(
+                {"name": "R1", "target": "https://r1.example.com"}
+            )
+
+        assert result == {"error": f"Failed to collect configuration - HTTP {status}"}
+        mock_client.get.assert_called_once_with(
+            "https://r1.example.com/restconf/data?content=config"
+        )
+
+    @patch("httpx.Client")
+    def test_falls_back_to_native_on_timeout(self, mock_client_class, iosxe_client):
+        # A device too slow to return the whole datastore is still collected from native
+        native = MagicMock()
+        native.status_code = 200
+        native.json.return_value = {"Cisco-IOS-XE-native:native": {"hostname": "R1"}}
+        mock_client = MagicMock()
+        mock_client.get.side_effect = [httpx.ReadTimeout("timed out"), native]
+        mock_client_class.return_value.__enter__.return_value = mock_client
+
+        with patch.object(iosxe_client.logger, "warning") as warning:
+            result = iosxe_client.collect_via_restconf(
+                {"name": "R1", "target": "https://r1.example.com"}
+            )
+
+        assert result == {"Cisco-IOS-XE-native:native": {"hostname": "R1"}}
+        assert mock_client.get.call_count == 2
+        assert "no answer within 120 seconds" in warning.call_args.args[0]
+
     @patch("httpx.Client")
     def test_collection_http_error(self, mock_client_class, iosxe_client):
         # Setup mock response with error status

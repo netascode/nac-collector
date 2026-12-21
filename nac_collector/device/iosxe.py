@@ -21,6 +21,10 @@ class CiscoClientIOSXE(CiscoClientDevice):
     NATIVE_ENDPOINT = "/restconf/data/Cisco-IOS-XE-native:native"
     # RESTCONF wraps the whole datastore in this key (RFC 8040)
     RESTCONF_DATA_KEY = "ietf-restconf:data"
+    # Responses to the whole-datastore request that mean the endpoint itself was refused,
+    # so collecting native alone is worth trying. Authentication and authorization
+    # failures (401, 403) are not retried: a second attempt adds a failed login.
+    FALLBACK_STATUS_CODES = frozenset({400, 404, 405, 500, 501})
     # Increased timeout for /restconf/data requests (120 seconds)
     RESTCONF_DATA_TIMEOUT = 120
     # SSH timeout for connection and command execution (60 seconds)
@@ -96,9 +100,14 @@ class CiscoClientIOSXE(CiscoClientDevice):
                 headers={"Accept": "application/yang-data+json"},
             ) as client:
                 self.logger.debug(f"Collecting configuration from {device.get('name')}")
-                response = client.get(f"{base_url}{self.CONFIG_ENDPOINT}")
+                try:
+                    response = client.get(f"{base_url}{self.CONFIG_ENDPOINT}")
+                    refused = f"HTTP {response.status_code}"
+                except httpx.TimeoutException:
+                    response = None
+                    refused = f"no answer within {self.RESTCONF_DATA_TIMEOUT} seconds"
 
-                if response.status_code == 200:
+                if response is not None and response.status_code == 200:
                     config_data = response.json()
                     # Remove the RESTCONF data wrapper, as the SSH path does
                     if (
@@ -111,9 +120,21 @@ class CiscoClientIOSXE(CiscoClientDevice):
                     )
                     return config_data  # type: ignore[no-any-return]
 
+                if (
+                    response is not None
+                    and response.status_code not in self.FALLBACK_STATUS_CODES
+                ):
+                    self.logger.error(
+                        f"Failed to collect configuration from {device.get('name')}: "
+                        f"HTTP {response.status_code}"
+                    )
+                    return {
+                        "error": f"Failed to collect configuration - HTTP {response.status_code}"
+                    }
+
                 self.logger.warning(
-                    f"{device.get('name')} refused the whole configuration datastore "
-                    f"(HTTP {response.status_code}); collecting "
+                    f"{device.get('name')} did not return the whole configuration "
+                    f"datastore ({refused}); collecting "
                     f"Cisco-IOS-XE-native:native only, so models outside it (such as "
                     f"Catalyst 9800 wireless configuration) are not collected"
                 )
